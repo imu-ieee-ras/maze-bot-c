@@ -73,12 +73,17 @@
 	  heading = 0.0;              // 🟨 total = 0 (toplam yön = 0)
 	  headingLastUs = micros();   // 🟦 last look time = now (en son bakış saati = şimdi)
 	}
-	// One notebook row: add speed x time to heading (defterin bir satırı)
-	void updateHeading(){
+	// One notebook row with a rate that was already read (okunmuş hızla defterin bir satırı)
+	void updateHeading(float gyroZ){
   	unsigned long now = micros();                   // 1. what time is it (saat kaç)
   	float dt = (now - headingLastUs) / 1000000.0;   // 2. seconds passed (geçen süre)
   	headingLastUs = now;                            // 3. write the time (saati deftere yaz)
-	  heading += readGyroZ() * dt;                    // 4. speed x time to total (toplama ekle)
+	  heading += gyroZ * dt;                          // 4. speed x time to total (toplama ekle)
+	}
+
+	// Read the gyro once, then update heading (jiroskobu bir kez oku, sonra yönü güncelle)
+	void updateHeading(){
+	  updateHeading(readGyroZ());
 	}
     ////////////////////////////////////////////////////////////////////
     

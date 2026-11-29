@@ -33,11 +33,13 @@
 
     // Drive straight using gyro feedback (jiroskopla düz git)
 void driveStraight() {
-    updateHeading();  // Update current heading (güncel yönü hesapla)
+    float gyroZ = readGyroZ();    // one calibrated rate for heading and D (yön ve D için tek kalibre hız)
+    updateHeading(gyroZ);         // integrate the same measurement (aynı ölçümü topla)
 
     float error = 0.0 - heading;  // Target is 0 degrees (hedef 0 derece)
-    float correction = HEADING_KP * error;  // Calculate correction (düzeltmeyi hesapla)
-
+    // PD: gyroZ is + left / - right, so the D term always opposes rotation
+    // (PD: gyroZ sola + / sağa -, bu yüzden D terimi dönüşü her zaman engeller)
+    float correction = HEADING_KP * error - HEADING_KD * gyroZ;
     correction = constrain(correction, -MAX_CORR, MAX_CORR);
 
     int leftSpeed = DRIVE_SPEED - correction;
@@ -74,19 +76,23 @@ void driveStraight() {
   unsigned long start = millis();                  // for timeout (zaman aşımı için)
 
   while (millis() - start < TURN_TIMEOUT_MS){
-    updateHeading();                               // update direction (yönü güncelle)
+    float gyroZ = readGyroZ();                     // one calibrated rate for heading, P and D (yön, P ve D için tek kalibre hız)
+    updateHeading(gyroZ);                          // integrate the same measurement (aynı ölçümü topla)
     float error = target - heading;                // degrees left, sign = direction (kalan açı)
 
     if (fabs(error) < TURN_TOLERANCE_DEG){         // close enough (yeterince yakın)
       brakeMotors();                               // brake (fren)
-      if (fabs(readGyroZ()) < 5.0) break;          // really stopped -> done (gerçekten durduysa bitti)
+      if (fabs(gyroZ) < 5.0) break;                // really stopped -> done (gerçekten durduysa bitti)
       continue;                                    // still sliding -> keep checking (kayıyorsa izle)
     }
 
-    int speed = TURN_MIN_SPEED + TURN_KP * fabs(error);   // far = fast, near = slow (uzak hızlı, yakın yavaş)
-    if (speed > TURN_SPEED) speed = TURN_SPEED;           // limit (sınırla)
-    if (error > 0) drive(-speed, speed);           // need more left (sola dön)
-    else           drive(speed, -speed);           // need more right or passed target (sağa dön / geri düzelt)
+    // PD: gyroZ is + left / - right, so -TURN_KD * gyroZ damps both turn directions
+    // (PD: gyroZ sola + / sağa -, bu yüzden -TURN_KD * gyroZ iki dönüş yönünü de söndürür)
+    float control = TURN_KP * error - TURN_KD * gyroZ;
+    int speed = TURN_MIN_SPEED + fabs(control);    // far = fast, near = slow (uzak hızlı, yakın yavaş)
+    if (speed > TURN_SPEED) speed = TURN_SPEED;    // limit (sınırla)
+    if (control >= 0) drive(-speed, speed);        // need more left (sola dön)
+    else              drive(speed, -speed);        // need more right or passed target (sağa dön / geri düzelt)
   }
   stopMotors();
 #if 0

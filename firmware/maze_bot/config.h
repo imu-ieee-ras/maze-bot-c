@@ -47,12 +47,14 @@
     // NEW: gyro turn tuning (jiroskop dönüş ayarı)
     const int   TURN_MIN_SPEED     = 75;   // slowest PWM that still turns robot (robotu döndüren en düşük hız)
 
-    const float TURN_KP            = 1.0;  // extra PWM per degree left (kalan her derece için ek hız)
+    const float TURN_KP            = 1.0;  // extra PWM per degree of error (hata derecesi başına ek PWM)
+    const float TURN_KD            = 0.10; // derivative gain, damps turn rate (türev kazancı, dönüş hızını söndürür)
     const float TURN_TOLERANCE_DEG = 2.0;  // close enough to target (hedefe bu kadar yakınsa tamam)
     const unsigned long TURN_TIMEOUT_MS = 4000; // safety: give up if turn takes too long (güvenlik)
 
-    const float HEADING_KP = 3.0; //Yön düzeltme katsayısı
 
+    const float HEADING_KP = 3.0;  // heading correction gain (yön düzeltme katsayısı)
+    const float HEADING_KD = 0.10; // derivative gain, damps heading rate (türev kazancı, yön değişim hızını söndürür)
     // true: stationary telemetry test; false: normal gyro-controlled driving.
     const bool TELEMETRY_TEST_MODE = false;
 
