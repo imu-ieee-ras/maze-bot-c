@@ -30,12 +30,11 @@
      // If there is an obstacle forward change your angle
      if(front_distance < FRONT_STOP_CM){
         // CHANGED: timed spin -> gyro turn (süreli dönüş yerine jiroskopla dönüş)
-        if   (left_distance > right_distance){
-          sendTelemetry(left_distance, front_distance, right_distance, "TURN_L");
-          turnDegrees(90, false);}   // left (sola)
-        else                                 {
-          sendTelemetry(left_distance, front_distance, right_distance, "TURN_R");
-          turnDegrees(90, true);}    // right (sağa)
+        const bool turnLeft = left_distance > right_distance;
+        MotorTelemetry sample;
+        turnDegrees(90, !turnLeft, &sample);
+        sendTelemetry(left_distance, front_distance, right_distance,
+                      turnLeft ? "TURN_L" : "TURN_R", sample);
       return;
       }
 

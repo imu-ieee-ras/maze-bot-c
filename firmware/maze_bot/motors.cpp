@@ -2,10 +2,16 @@
 #include "config.h"
 #include "gyro.h"
 
+static MotorTelemetry motorTelemetry = {};
+
+const MotorTelemetry &getMotorTelemetry() {
+    return motorTelemetry;
+}
+
    /////////////////////// 2-) MOTORS ///////////////////////////////////////////////
 
     //setMotor: manage a just one motor 
-    void setMotor(int in_x,int in_y, int speed){
+    int setMotor(int in_x,int in_y, int speed){
 
       speed=constrain(speed,-MAX_PWM,MAX_PWM);  // keep in range   // CHANGED: -255,255 -> MAX_PWM (6V motorları koru)
       
@@ -23,29 +29,39 @@
         digitalWrite(in_x,LOW);
         digitalWrite(in_y,LOW);
         }
+        return speed;
       }
 
       // Drive both motors
      void drive(int leftSpeed, int rightSpeed){
-      setMotor(LEFT_IN1, LEFT_IN2, leftSpeed * LEFT_SCALE);
-      setMotor(RIGHT_IN3, RIGHT_IN4, rightSpeed * RIGHT_SCALE); 
+      motorTelemetry.leftPWM = setMotor(LEFT_IN1, LEFT_IN2, leftSpeed * LEFT_SCALE);
+      motorTelemetry.rightPWM = setMotor(RIGHT_IN3, RIGHT_IN4, rightSpeed * RIGHT_SCALE);
+      motorTelemetry.headingDeg = heading;
+      motorTelemetry.hasPD = false;
       }
 
-    // Drive straight using gyro feedback (jiroskopla düz git)
+// Drive straight using gyro PD heading control.
 void driveStraight() {
     float gyroZ = readGyroZ();    // one calibrated rate for heading and D (yön ve D için tek kalibre hız)
     updateHeading(gyroZ);         // integrate the same measurement (aynı ölçümü topla)
 
-    float error = 0.0 - heading;  // Target is 0 degrees (hedef 0 derece)
+    const float headingError = 0.0 - heading;  // Target is 0 degrees (hedef 0 derece)
     // PD: gyroZ is + left / - right, so the D term always opposes rotation
     // (PD: gyroZ sola + / sağa -, bu yüzden D terimi dönüşü her zaman engeller)
-    float correction = HEADING_KP * error - HEADING_KD * gyroZ;
-    correction = constrain(correction, -MAX_CORR, MAX_CORR);
+    const float pTerm = HEADING_KP * headingError;
+    const float dTerm = -HEADING_KD * gyroZ;
+    float headingCorrection = pTerm + dTerm;
+    headingCorrection = constrain(headingCorrection, -HEADING_MAX_CORR, HEADING_MAX_CORR);
 
-    int leftSpeed = DRIVE_SPEED - correction;
-    int rightSpeed = DRIVE_SPEED + correction;
-
-    drive(leftSpeed, rightSpeed);
+    // Positive heading correction turns left by increasing right PWM.
+    const int leftPWM = constrain(DRIVE_SPEED - headingCorrection, -MAX_PWM, MAX_PWM);
+    const int rightPWM = constrain(DRIVE_SPEED + headingCorrection, -MAX_PWM, MAX_PWM);
+    drive(leftPWM, rightPWM);
+    motorTelemetry.angularVelocity = gyroZ;
+    motorTelemetry.pTerm = pTerm;
+    motorTelemetry.dTerm = dTerm;
+    motorTelemetry.correction = headingCorrection;
+    motorTelemetry.hasPD = true;
 }
       // Stop both motors
       void stopMotors() {
@@ -61,11 +77,13 @@ void driveStraight() {
     // NEW: spin in place until gyro says 'degrees' turned (jiroskop 'degrees' derece diyene kadar dön)
     // We choose direction with motors, so only HOW MUCH matters -> fabs()
     // (yönü motorla biz seçiyoruz, sadece NE KADAR döndüğü önemli -> mutlak değer)
-    void turnDegrees(float degrees, bool toRight){
+    void turnDegrees(float degrees, bool toRight, MotorTelemetry *sample){
       stopMotors(); delay(150);
+      if (sample) *sample = motorTelemetry;
 
       if (!mpuOk){                                  // no MPU -> old timed turn (MPU yoksa eski süreli dönüş)
         if (toRight) drive(TURN_SPEED,-TURN_SPEED); else drive(-TURN_SPEED,TURN_SPEED);
+        if (sample) *sample = motorTelemetry;
         delay(TURN_90_MS * degrees / 90.0);
         stopMotors();
         return;
@@ -88,11 +106,21 @@ void driveStraight() {
 
     // PD: gyroZ is + left / - right, so -TURN_KD * gyroZ damps both turn directions
     // (PD: gyroZ sola + / sağa -, bu yüzden -TURN_KD * gyroZ iki dönüş yönünü de söndürür)
-    float control = TURN_KP * error - TURN_KD * gyroZ;
+    const float pTerm = TURN_KP * error;
+    const float dTerm = -TURN_KD * gyroZ;
+    float control = pTerm + dTerm;
     int speed = TURN_MIN_SPEED + fabs(control);    // far = fast, near = slow (uzak hızlı, yakın yavaş)
     if (speed > TURN_SPEED) speed = TURN_SPEED;    // limit (sınırla)
     if (control >= 0) drive(-speed, speed);        // need more left (sola dön)
     else              drive(speed, -speed);        // need more right or passed target (sağa dön / geri düzelt)
+    if (sample) {
+      *sample = motorTelemetry;
+      sample->angularVelocity = gyroZ;
+      sample->pTerm = pTerm;
+      sample->dTerm = dTerm;
+      sample->correction = control;
+      sample->hasPD = true;
+    }
   }
   stopMotors();
 #if 0

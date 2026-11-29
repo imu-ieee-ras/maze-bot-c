@@ -13,6 +13,7 @@ from uuid import uuid4
 
 import serial
 from serial.tools import list_ports
+from rich.columns import Columns
 from rich.console import Console, Group
 from rich.live import Live
 from rich.panel import Panel
@@ -20,7 +21,10 @@ from rich.table import Table
 from rich.text import Text
 
 KEYS = ('T', 'L', 'F', 'R', 'ACT')
-FIELDS = ('received_at_utc', 'source', *KEYS)
+ENCODER_KEYS = ('EL', 'ER', 'SL', 'SR', 'PL', 'PR', 'DL', 'DR')
+CONTROL_KEYS = ('MPU', 'HDG', 'GZ', 'P', 'D', 'CORR', 'PWM_L', 'PWM_R')
+FIELDS = ('received_at_utc', 'source', *KEYS, *ENCODER_KEYS, *CONTROL_KEYS)
+SAMPLE_KEYS = (*KEYS, *ENCODER_KEYS, *CONTROL_KEYS)
 ACTIONS = {'FWD': 'İleri', 'TURN_L': 'Sola dön', 'TURN_R': 'Sağa dön',
            'BACK': 'Geri', 'STOP': 'Dur'}
 
@@ -32,15 +36,42 @@ def parse_line(raw: bytes) -> dict:
         if field.count('=') != 1:
             raise ValueError('Her alan key=value olmalı')
         key, value = (part.strip() for part in field.split('='))
-        if key not in KEYS or key in values or not value:
+        if key not in SAMPLE_KEYS or key in values or not value:
             raise ValueError(f'Eksik, bilinmeyen veya tekrarlı alan: {key}')
         values[key] = value
-    if set(values) != set(KEYS):
+    if not set(KEYS).issubset(values):
         raise ValueError('T,L,F,R,ACT alanları gerekli')
     if not re.fullmatch(r'[0-9]+', values['T']):
         raise ValueError('T negatif olmayan tam sayı (ms) olmalı')
     result = {'T': int(values['T'])}
     for key in ('L', 'F', 'R'):
+        value = float(values[key])
+        if not math.isfinite(value) or (value < 0 and (value != -1 or values['ACT'] != 'STOP')):
+            raise ValueError(f'{key} negatif olmayan sonlu sayı veya STOP için -1 olmalı')
+        result[key] = value
+    for key in CONTROL_KEYS:
+        if key not in values:
+            continue
+        raw_value = values[key]
+        if key == 'MPU':
+            if raw_value not in ('0', '1'):
+                raise ValueError('MPU 0 veya 1 olmalı')
+            result[key] = int(raw_value)
+        elif key in ('PWM_L', 'PWM_R'):
+            if not re.fullmatch(r'-?[0-9]+', raw_value):
+                raise ValueError(f'{key} tam sayı olmalı')
+            pwm = int(raw_value)
+            if not -255 <= pwm <= 255:
+                raise ValueError(f'{key} -255 ile 255 arasında olmalı')
+            result[key] = pwm
+        else:
+            value = float(raw_value)
+            if not math.isfinite(value):
+                raise ValueError(f'{key} sonlu sayı olmalı')
+            result[key] = value
+    for key in ENCODER_KEYS:
+        if key not in values:
+            continue
         value = float(values[key])
         if not math.isfinite(value) or value < 0:
             raise ValueError(f'{key} negatif olmayan sonlu sayı olmalı')
@@ -136,13 +167,38 @@ def render(state, stale_after):
     values = state.last
     table.add_row('T', '—' if values is None else str(values['T']), 'Robot süresi (ms)')
     for key, label in [('L', 'Sol'), ('F', 'Ön'), ('R', 'Sağ')]:
-        value = '—' if values is None else ('Yankı yok / yol açık' if values[key] == 400
-                                            else f'{values[key]:.1f} cm')
+        if values is None or values[key] == -1:
+            value = '—'
+        elif values[key] == 400:
+            value = 'Yankı yok / yol açık'
+        else:
+            value = f'{values[key]:.1f} cm'
         table.add_row(key, value, label)
     table.add_row('ACT', '—' if values is None else values['ACT'],
                   '—' if values is None else ACTIONS[values['ACT']])
     if not fresh:
         table.style = 'dim'
+    encoder_keys = [key for key in ENCODER_KEYS if values is not None and key in values]
+    encoder_table = None
+    if encoder_keys:
+        encoder_table = Table(title='Encoder', expand=True)
+        encoder_table.add_column('Alan')
+        encoder_table.add_column('Değer', justify='right')
+        encoder_table.add_column('Açıklama')
+        encoder_labels = {
+            'EL': ('Sol teker devri', 'rpm'), 'ER': ('Sağ teker devri', 'rpm'),
+            'SL': ('Sol teker hızı', 'cm/s'), 'SR': ('Sağ teker hızı', 'cm/s'),
+            'PL': ('Sol teker pulse', 'pulse'), 'PR': ('Sağ teker pulse', 'pulse'),
+            'DL': ('Sol teker mesafesi', 'cm'), 'DR': ('Sağ teker mesafesi', 'cm'),
+        }
+        for key in encoder_keys:
+            label, unit = encoder_labels[key]
+            if key in ('PL', 'PR'):
+                encoder_table.add_row(key, f'{values[key]:.0f} {unit}', label)
+            else:
+                encoder_table.add_row(key, f'{values[key]:.1f} {unit}', label)
+        if not fresh:
+            encoder_table.style = 'dim'
     info = Table.grid(padding=(0, 2))
     rec = state.recorder
     for label, value in [
@@ -153,7 +209,33 @@ def render(state, stale_after):
         ('Dosya', str(rec.path) if rec else '—'),
     ]:
         info.add_row(Text(label), Text(value))
-    parts = [Panel(Text(mode, style='bold cyan'), title='MazeBot • TEAM-C'), table, Panel(info)]
+    tables = [table]
+    if values is not None and any(key in values for key in CONTROL_KEYS):
+        control = Table(title='Jiroskop ve motor kontrolü', expand=True)
+        control.add_column('Alan')
+        control.add_column('Değer', justify='right')
+        control.add_column('Açıklama')
+        if 'MPU' in values:
+            control.add_row('MPU', 'Bağlı' if values['MPU'] else 'Bağlantı yok', 'MPU6050')
+        for key, label, format_spec, unit in (
+            ('HDG', 'Yön', '.2f', ' °'),
+            ('GZ', 'Açısal hız', '.2f', ' °/s'),
+            ('P', 'P terimi', '.2f', ''),
+            ('D', 'D terimi', '.2f', ''),
+            ('CORR', 'Düzeltme', '.2f', ''),
+            ('PWM_L', 'Sol motor komutu', 'd', ' PWM'),
+            ('PWM_R', 'Sağ motor komutu', 'd', ' PWM'),
+        ):
+            value = f'{values[key]:{format_spec}}{unit}' if key in values else '—'
+            control.add_row(key, value, label)
+        if not fresh:
+            control.style = 'dim'
+        tables.append(control)
+    if encoder_table is not None:
+        tables.append(encoder_table)
+    parts = [Panel(Text(mode, style='bold cyan'), title='MazeBot • TEAM-C'),
+             Columns(tables, expand=True)]
+    parts.append(Panel(info))
     if state.error:
         parts.append(Panel(Text(state.error, style='yellow'), title='Son uyarı / hata'))
     parts.append(Text('Çıkış: Ctrl+C  |  400 cm = yankı yok / yol açık', style='dim'))

@@ -62,6 +62,7 @@ Kaynak: kullanıcının paylaştığı “7.1 Telemetri satırı” görseli.
 
 ```text
 T=15230,L=10.2,F=35.0,R=400.0,ACT=FWD
+T=15230,L=10.2,F=35.0,R=400.0,ACT=FWD,EL=45.0,ER=44.5,SL=15.3,SR=15.1,PL=150,PR=148,DL=100.0,DR=99.5
 ```
 
 | Alan | Anlamı |
@@ -71,6 +72,24 @@ T=15230,L=10.2,F=35.0,R=400.0,ACT=FWD
 | F | Ön mesafe, cm |
 | R | Sağ mesafe, cm |
 | ACT | FWD, TURN_L, TURN_R, BACK veya STOP |
+| EL / ER | Sol / sağ teker devri, RPM (isteğe bağlı) |
+| SL / SR | Sol / sağ teker hızı, cm/s (isteğe bağlı) |
+| PL / PR | Sol / sağ teker pulse sayısı (isteğe bağlı) |
+| DL / DR | Sol / sağ teker mesafesi, cm (isteğe bağlı) |
+| MPU | MPU6050 durumu. Başlatma ve son jiroskop okuması başarılıysa 1, aksi durumda 0 |
+| HDG / GZ | Jiroskop yönü (°) ve kalibre edilmiş açısal hız (°/s). Sola dönüş pozitif |
+| P / D | İşaretli oransal ve türev terimleri |
+| CORR | Düz sürüşte sınırlandırılmış yön düzeltmesi, dönüşte hız hesabına giren işaretli PD çıktısı |
+| PWM_L / PWM_R | Ölçekleme ve sınırlandırma sonrası sol / sağ PWM komutu. Pozitif ileri, negatif geri, 0 dur |
+
+Enkoder alanları isteğe bağlıdır; yalnızca temel alanları içeren eski satırlar da geçerlidir.
+Enkoder alanları gönderilirse negatif olmayan sonlu sayılar olmalıdır; CLI bunları ayrı bir
+Encoder tablosunda gösterir ve CSV'ye aynı adlarla kaydeder.
+
+Jiroskop ve motor kontrolü alanları da isteğe bağlıdır. PD komutu olmayan satırlarda
+`GZ`, `P`, `D` ve `CORR` boş kalır. Dönüş satırı, dönüş tamamlandığında gönderilir ve
+dönüş sırasında verilen son motor komutunu gösterir. `MPU` satır gönderilirken bilinen
+son okuma durumudur.
 
 400, yankı alınmadığını / yolun açık olduğunu belirten özel değerdir.
 Ekranda bunun açıklaması gösterilir; CSV'de 400.0 olarak korunur.
@@ -78,8 +97,9 @@ ACT etiketi: ileri, sola dön, sağa dön, geri, dur.
 
 Her örnek **tek satır** olmalı ve `\n` veya `\r\n` ile bitmeli.
 Alan adları büyük harflidir, virgülle ayrılır; alan sırası değişebilir.
-Mesafeler sonlu, negatif olmayan sayılar; ondalık ayırıcı noktadır.
-Eksik, tekrarlı veya bilinmeyen alanlar; bozuk sayılar ve bilinmeyen ACT değerleri reddedilir.
+Mesafeler sonlu ve negatif olmayan sayılardır. `STOP` satırında ölçülemeyen mesafe
+`-1` olabilir. Ondalık ayırıcı noktadır.
+Eksik zorunlu alan, tekrarlı veya bilinmeyen alan; bozuk sayı ve bilinmeyen ACT değeri reddedilir.
 Boş satırlar yok sayılır. Başka debug mesajları bu hat üzerinden gönderilirse hatalı satır sayılır.
 Robot yeniden başlarsa T sıfırlanabilir; satırlar gelme sırasıyla kaydedilir.
 
@@ -136,8 +156,10 @@ Program sadece okur; hareket komutu göndermez. Robota hareketi firmware verir.
 CSV başlığı:
 
 ```csv
-received_at_utc,source,T,L,F,R,ACT
+received_at_utc,source,T,L,F,R,ACT,EL,ER,SL,SR,PL,PR,DL,DR,MPU,HDG,GZ,P,D,CORR,PWM_L,PWM_R
 ```
+
+İsteğe bağlı alanlar veride yoksa CSV'de boş kalır.
 
 `received_at_utc`: bilgisayarın UTC alınma zamanı. `T`: robotun kendi çalışma süresi.
 `source`: sim veya serial. Simülasyon gerçek robot performansını temsil etmez.

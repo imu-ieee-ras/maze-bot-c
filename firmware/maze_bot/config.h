@@ -21,6 +21,11 @@
     const int RIGHT_IN4 = 6;    // CHANGED (IN4 = reverse / geri)
     // NEW: MPU6050 gyro on I2C (A4 = SDA, A5 = SCL)
     const uint8_t MPU_ADDR = 0x68;
+    // NEW: wheel encoders on external interrupts (harici kesmeli tekerlek enkoderleri)
+    const int LEFT_ENCODER_PIN = 2;      // D2 = INT0, left encoder (sol enkoder)
+    const int RIGHT_ENCODER_PIN = 3;     // D3 = INT1, right encoder (sağ enkoder)
+    const float WHEEL_DIAMETER_CM = 6.5; // wheel diameter (tekerlek çapı)
+    const int ENCODER_PULSES_PER_REV = 20; // pulses per wheel revolution (tur başına pulse)
     // NEW: RESERVED pins - do not use (ayrılmış pinler, kullanma):
     // 0/1 = HC-05 Bluetooth (Serial), 2/3 = encoders (enkoderler), A4/A5 = MPU6050
     //TUNING
@@ -41,7 +46,8 @@
     const int   TARGET_LEFT_CM = 10;    // desired distance to left wall (sol duvara hedef mesafe)
     const float KP             = 5.0;   // P gain, tune tonight (P katsayısı, akşam ayarlanacak)
     const int   MAX_CORR       = 60;    // max steering correction (en fazla düzeltme)
-    const float LEFT_SCALE = 1.0;   // CHANGED: 1.30 -> 1.00, hardware changed, re-tune (donanım değişti, yeniden ayarla)
+    // Experimental starting values for motor trim.
+    const float LEFT_SCALE = 0.92;
     const float RIGHT_SCALE = 1.0;
 
     // NEW: gyro turn tuning (jiroskop dönüş ayarı)
@@ -55,7 +61,14 @@
 
     const float HEADING_KP = 3.0;  // heading correction gain (yön düzeltme katsayısı)
     const float HEADING_KD = 0.10; // derivative gain, damps heading rate (türev kazancı, yön değişim hızını söndürür)
-    // true: stationary telemetry test; false: normal gyro-controlled driving.
+    const int HEADING_MAX_CORR = 60; // maximum heading correction in PWM units
+    // true: one-shot motor comparison test; false: normal gyro-controlled driving.
     const bool TELEMETRY_TEST_MODE = false;
+    // Set to false to return to the configured driving mode.
+    const bool STATIONARY_GYRO_TEST_MODE = true;
+
+    // NEW: motor comparison test (motor karşılaştırma testi)
+    const int MOTOR_TEST_PWM = 135;              // fixed PWM for both motors (iki motor için sabit PWM)
+    const unsigned long MOTOR_TEST_DURATION_MS = 5000; // straight run time (düz ilerleme süresi)
 
 #endif

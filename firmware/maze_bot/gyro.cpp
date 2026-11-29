@@ -5,6 +5,11 @@
     // NEW: gyro state (jiroskop durumu)
     bool  mpuOk       = false;   // is MPU6050 connected? (MPU bağlı mı?)
     float gyroZOffset = 0.0;     // reading at rest, deg/s (dururkenki sapma)
+    static bool lastGyroReadOk = false;
+
+    bool mpuConnected() {
+      return mpuOk && lastGyroReadOk;
+    }
 
    /////////////////////// NEW: GYRO (MPU6050) ///////////////////////////////////////
    // Gyro gives ROTATION SPEED (deg/s), not angle (jiroskop açı değil DÖNME HIZI verir)
@@ -28,12 +33,14 @@
 
     // Raw rotation speed around vertical axis, deg/s (dikey eksende ham dönme hızı)
     float readGyroZRaw(){
+      lastGyroReadOk = false;
       Wire.beginTransmission(MPU_ADDR);
       Wire.write(0x47);                            // GYRO_ZOUT_H register
       if (Wire.endTransmission(false) != 0) return 0;
       if (Wire.requestFrom(MPU_ADDR, (uint8_t)2) != 2) return 0;
       uint8_t high = Wire.read(); //1st byte high
       uint8_t low = Wire.read(); //2nd byte Low
+      lastGyroReadOk = true;
       int16_t raw = (high << 8) | low; //join 00000011+01000100
       return raw / 65.5; //1deg/s = 65.5 units in +-500range
       }

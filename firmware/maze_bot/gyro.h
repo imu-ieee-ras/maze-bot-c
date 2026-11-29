@@ -13,6 +13,7 @@ void resetHeading();     // set current direction as 0 (yönü sıfırla)
 void updateHeading();    // read gyro once and add speed x time to heading (jiroskobu bir kez oku, yönü güncelle)
 void updateHeading(float gyroZ); // add a given rate x time to heading (verilen hız x zamanı yöne ekle)
 bool  mpuInit();
+bool  mpuConnected();
 float readGyroZRaw();
 float readGyroZ();
 void  calibrateGyro();

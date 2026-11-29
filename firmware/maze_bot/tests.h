@@ -6,5 +6,6 @@
 
 void motorTest();
 void forwardBackwardTest();
+void motorComparisonTest();
 
 #endif

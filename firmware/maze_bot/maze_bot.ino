@@ -6,6 +6,7 @@
   #include "tests.h"
   #include "behaviors.h"
   #include "telemetry.h"
+  #include "encoder.h"
 
   void setup() {
     Serial.begin(9600); // 9600bit data transfer speed
@@ -21,7 +22,7 @@
     pinMode(RIGHT_IN3,OUTPUT);
     pinMode(RIGHT_IN4,OUTPUT);
     stopMotors();
-    if (TELEMETRY_TEST_MODE) return;
+    encoderInit();  // start counting encoder pulses (enkoder pulse sayımını başlat)
 
     // NEW: restart marker + gyro setup (yeniden başlama işareti + jiroskop kurulumu)
 #if 0
@@ -44,8 +45,22 @@
     }
   
   void loop() {
+    serviceTelemetry();
+    updateEncoders();  // keep measurements fresh without blocking (bloklamadan ölçümleri taze tut)
+
+    if (STATIONARY_GYRO_TEST_MODE) {
+      MotorTelemetry sample = {};
+      if (mpuOk) {
+        sample.angularVelocity = readGyroZ();
+        updateHeading(mpuConnected() ? sample.angularVelocity : 0.0f);
+      }
+      sample.headingDeg = heading;
+      sendTelemetry(-1, -1, -1, "STOP", sample, mpuConnected());
+      return;
+    }
+
     if (TELEMETRY_TEST_MODE) {
-      telemetryOnlyTest();
+      motorComparisonTest();
       return;
     }
 
