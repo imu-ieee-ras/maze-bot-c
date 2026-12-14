@@ -6,5 +6,5 @@
 
 void motorTest();
 void forwardBackwardTest();
-
+void compareRampProfiles();
 #endif

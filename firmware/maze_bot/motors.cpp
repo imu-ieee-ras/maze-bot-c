@@ -2,7 +2,22 @@
 #include "config.h"
 #include "gyro.h"
 
-   /////////////////////// 2-) MOTORS ///////////////////////////////////////////////
+//motor speed control
+static float currentLeftspeed = 0.0;
+static float currentRightspeed = 0.0;
+
+static int targetLeftspeed = 0;
+static int targetRightspeed = 0;
+
+static unsigned long lastMotorUpdate=0;
+
+static bool rampActive = false;
+
+// Independent ramp states for each motor
+static RampState leftRamp = {};
+static RampState rightRamp = {};
+  
+  /////////////////////// 2-) MOTORS ///////////////////////////////////////////////
 
     //setMotor: manage a just one motor 
     void setMotor(int in_x,int in_y, int speed){
@@ -25,36 +40,236 @@
         }
       }
 
-      // Drive both motors
-     void drive(int leftSpeed, int rightSpeed){
-      setMotor(LEFT_IN1, LEFT_IN2, leftSpeed * LEFT_SCALE);
-      setMotor(RIGHT_IN3, RIGHT_IN4, rightSpeed * RIGHT_SCALE); 
-      }
+// Drive both motors with selectable speed control
+void drive(int leftSpeed, int rightSpeed, DriveMode mode) {
 
-    // Drive straight using gyro feedback (jiroskopla düz git)
-void driveStraight() {
-    updateHeading();  // Update current heading (güncel yönü hesapla)
+    // Limit target speeds
+    targetLeftspeed = constrain(leftSpeed, -MAX_PWM, MAX_PWM);
+    targetRightspeed = constrain(rightSpeed, -MAX_PWM, MAX_PWM);
 
-    float error = 0.0 - heading;  // Target is 0 degrees (hedef 0 derece)
-    float correction = HEADING_KP * error;  // Calculate correction (düzeltmeyi hesapla)
+    // Smooth driving mode
+    if (mode == DriveMode::SMOOTH) {
 
-    correction = constrain(correction, -MAX_CORR, MAX_CORR);
-
-    int leftSpeed = DRIVE_SPEED - correction;
-    int rightSpeed = DRIVE_SPEED + correction;
-
-    drive(leftSpeed, rightSpeed);
-}
-      // Stop both motors
-      void stopMotors() {
-        drive(0,0);
+        if (!rampActive) {
+            lastMotorUpdate = millis();
         }
 
-    // Active brake: both inputs HIGH -> motor stops fast (aktif fren: iki giriş HIGH -> motor hızla durur)
-    void brakeMotors(){
-      digitalWrite(LEFT_IN1, HIGH);  digitalWrite(LEFT_IN2, HIGH);
-      digitalWrite(RIGHT_IN3, HIGH); digitalWrite(RIGHT_IN4, HIGH);
+        rampActive = true;
+
+        return;
     }
+
+    // Direct driving mode
+    rampActive = false;
+    // Reset previous ramp information
+  leftRamp = {};
+  rightRamp = {};
+    currentLeftspeed = targetLeftspeed;
+    currentRightspeed = targetRightspeed;
+
+    setMotor(LEFT_IN1, LEFT_IN2,
+             (int)(currentLeftspeed * LEFT_SCALE));
+
+    setMotor(RIGHT_IN3, RIGHT_IN4,
+             (int)(currentRightspeed * RIGHT_SCALE));
+}
+      //Gradually adjust motor speed towards target
+      float rampSpeed(float current,int target, float dt){
+        //stop before changing direction
+        if ((current>0 && target < 0)||(current < 0 && target > 0)){
+          target = 0;
+        }
+        //selct accelereration or deceleration
+        float rate;
+        if (fabs(target) > fabs(current)){
+          rate =ACCEL_RATE;
+        }
+        else{
+          rate = DECEL_RATE;
+        }
+        //calculate maximum speed change
+        float step = rate *dt;
+
+        //increase speed 
+        if(current < target){
+          return min(current + step, (float(target)));
+        }
+      
+        //decrease speed
+        if(current >target) {
+          return max(current-step , float(target));
+        }
+        // target reached
+        return current;
+      }
+            // Calculate PWM using S-Curve interpolation
+static float sCurvePWM(float start,
+                       float target,
+                       float elapsedMs,
+                       float durationMs) {
+
+    // Check if transition is complete
+    if (durationMs <= 0 || elapsedMs >= durationMs) {
+        return target;
+    }
+
+    // Normalize time between 0 and 1
+    float x = elapsedMs / durationMs;
+
+    // Calculate S-Curve coefficient
+    float s = x * x * (3.0f - 2.0f * x);
+
+    // Calculate new PWM
+    return start + (target - start) * s;
+}      
+
+// Calculate the next PWM using the selected profile
+float nextPWM(float current,
+              int target,
+              unsigned long dtMs,
+              RampState &state,
+              SpeedProfile profile) {
+
+    // Linear profile
+    if (profile == SpeedProfile::LINEAR) {
+
+        return rampSpeed(current, target, dtMs / 1000.0f);
+    }
+
+    // Stop before changing direction
+    if ((current > 0 && target < 0) ||
+        (current < 0 && target > 0)) {
+
+        target = 0;
+    }
+
+    // Target reached
+    if (current == target) {
+
+        state = {};
+        return current;
+    }
+
+    // Start a new S-Curve transition
+    if (state.timeMs == 0 || state.target != target) {
+
+        state = {current, target, 0};
+    }
+
+    // Select acceleration or deceleration rate
+    float rate = fabs(target) > fabs(state.start)
+                 ? ACCEL_RATE
+                 : DECEL_RATE;
+
+    // Calculate transition duration
+    float durationMs =
+        1000.0f * fabs(target - state.start) / rate;
+
+    // Update elapsed time
+    state.timeMs += dtMs;
+
+    // Calculate S-Curve PWM
+    return sCurvePWM(
+        state.start,
+        target,
+        state.timeMs,
+        durationMs
+    );
+}
+
+
+
+void updateMotors() {
+
+    if (!rampActive) {
+        return;
+    }
+
+    unsigned long now = millis();
+
+    unsigned long elapsed = now - lastMotorUpdate;
+
+    if (elapsed < MOTOR_UPDATE_MS) {
+        return;
+    }
+
+    lastMotorUpdate = now;
+
+    // Update left motor
+    currentLeftspeed = nextPWM(
+        currentLeftspeed,
+        targetLeftspeed,
+        elapsed,
+        leftRamp,
+        ACTIVE_PROFILE
+    );
+
+    // Update right motor
+    currentRightspeed = nextPWM(
+        currentRightspeed,
+        targetRightspeed,
+        elapsed,
+        rightRamp,
+        ACTIVE_PROFILE
+    );
+
+    // Apply PWM values
+    setMotor(LEFT_IN1, LEFT_IN2,
+             (int)(currentLeftspeed * LEFT_SCALE));
+
+    setMotor(RIGHT_IN3, RIGHT_IN4,
+             (int)(currentRightspeed * RIGHT_SCALE));
+} 
+    // Drive straight using gyro feedback (jiroskopla düz git)
+// Drive straight with adaptive speed and gyro feedback
+void driveStraight(int baseSpeed) {
+
+    // Stop if target speed is zero
+    if (baseSpeed <= 0) {
+
+        stopMotors();
+        return;
+    }
+
+    // Update robot heading
+    updateHeading();
+
+    // Calculate heading error
+    float error = 0.0 - heading;
+
+    // Calculate steering correction
+    float correction = HEADING_KP * error;
+
+    // Limit steering correction
+    correction = constrain(correction, -MAX_CORR, MAX_CORR);
+
+    // Calculate motor target speeds
+    int leftSpeed = baseSpeed - correction;
+    int rightSpeed = baseSpeed + correction;
+
+    // Apply smooth motor control
+    drive(leftSpeed, rightSpeed, DriveMode::SMOOTH);
+}
+      // Gradually decrease motor speeds to zero  
+      void smoothStop(){
+        drive(0, 0, DriveMode::SMOOTH);
+        
+}
+
+
+// Immediately stop both motors
+void stopMotors() {
+
+    drive(0, 0, DriveMode::DIRECT);
+
+}
+
+// Apply immediate braking and reset motor control
+void brakeMotors() {
+
+    stopMotors();
+
+}
 
     // NEW: spin in place until gyro says 'degrees' turned (jiroskop 'degrees' derece diyene kadar dön)
     // We choose direction with motors, so only HOW MUCH matters -> fabs()

@@ -10,40 +10,93 @@
     float lastRight = -1;
 
     ///////////// BEHAVIOUR ///////////////////////////////////////////////////////////
+    // Calculate target speed according to front distance
+static int adaptiveSpeed(float frontCm) {
+
+    // Stop if obstacle is too close or no echo
+    if (frontCm == NO_ECHO_CM ||
+        frontCm <= FRONT_STOP_CM) {
+
+        return 0;
+    }
+
+    // Full driving speed
+    if (frontCm >= SLOWDOWN_CM) {
+
+        return DRIVE_SPEED;
+    }
+
+    // Calculate distance ratio
+    float ratio = (frontCm - FRONT_STOP_CM) /
+                  (SLOWDOWN_CM - FRONT_STOP_CM);
+
+    // Calculate adaptive PWM
+    float pwm = APPROACH_PWM +
+                ratio * (DRIVE_SPEED - APPROACH_PWM);
+
+    // Round to nearest integer
+    return (int)(pwm + 0.5f);
+}
+    
+    
+    
     //main dirving logic
     void avoidObstacles(){
+      static byte phase = 0;
+      static unsigned long lastRead = 0;
 
-     // READ SENSORS
-    float left_distance = readDistanceOrLast(LEFT_TRIG,LEFT_ECHO,lastLeft);      
-    delay(SENSOR_GAP_MS);
-    float front_distance = readDistanceOrLast(FRONT_TRIG,FRONT_ECHO,lastFront);
-    delay(SENSOR_GAP_MS);
-    float right_distance = readDistanceOrLast(RIGHT_TRIG,RIGHT_ECHO, lastRight);
-
-
-     // 1-) If sensors couldnt measure stop motors
-     if( left_distance == -1 || front_distance == -1 || right_distance == -1){
-     stopMotors();
-     sendTelemetry(left_distance, front_distance, right_distance, "STOP");
-     return;}
-
-     // If there is an obstacle forward change your angle
-     if(front_distance < FRONT_STOP_CM){
-        // CHANGED: timed spin -> gyro turn (süreli dönüş yerine jiroskopla dönüş)
-        if   (left_distance > right_distance){
-          sendTelemetry(left_distance, front_distance, right_distance, "TURN_L");
-          turnDegrees(90, false);}   // left (sola)
-        else                                 {
-          sendTelemetry(left_distance, front_distance, right_distance, "TURN_R");
-          turnDegrees(90, true);}    // right (sağa)
+      //check sensor reading interval
+      if (millis() - lastRead < SENSOR_GAP_MS){
+        return;
+      }
+    // Phase 0: Read left sensor
+    if(phase == 0){
+      readDistanceOrLast(LEFT_TRIG, LEFT_ECHO, lastLeft);
+      lastRead = millis();
+      phase = 1;
       return;
+    }
+    //Phase 1: Read front sensor
+    if (phase == 1) {
+      readDistanceOrLast(FRONT_TRIG, FRONT_ECHO,lastFront);
+      lastRead = millis();
+      if (lastFront <= FRONT_STOP_CM || lastFront == NO_ECHO_CM){
+        stopMotors();
       }
+     phase = 2;
+      return;
+    }
 
-        // 3) If path clear go forward 
-    driveStraight(); //Maintain heading using gyro 
-    sendTelemetry(left_distance, front_distance, right_distance, "FWD");
-       
-      }
+    // Phase 2: Read right sensor
+    readDistanceOrLast(RIGHT_TRIG, RIGHT_ECHO,lastRight);
+
+    lastRead = millis();
+    phase = 0;
+    // Checl front sensor
+    if (lastFront == NO_ECHO_CM){
+
+      sendTelemetry(lastLeft, lastFront, lastRight, "STOP");
+
+      return;
+    }
+
+    //Obstacle detected
+    if(lastFront <= FRONT_STOP_CM){
+
+      bool turnRight = lastRight >= lastLeft;
+      sendTelemetry(lastLeft, lastFront, lastRight, turnRight ? "TURN_R" : "TURN_L");
+      turnDegrees(90, turnRight);
+      return;  
+    }
+    
+    
+    // Calculate adaptive driving speed
+    int baseSpeed = adaptiveSpeed(lastFront);
+
+    // Drive with gyro correction
+    driveStraight(baseSpeed);
+    sendTelemetry(lastLeft, lastFront, lastRight, "FWD");
+  }
 
      void turnRight90(){
       turnDegrees(90, true);   // CHANGED: gyro turn instead of delay (delay yerine jiroskop)
