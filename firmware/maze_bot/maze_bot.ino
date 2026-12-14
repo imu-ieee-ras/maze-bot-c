@@ -21,6 +21,12 @@
     pinMode(RIGHT_IN3,OUTPUT);
     pinMode(RIGHT_IN4,OUTPUT);
     stopMotors();
+    
+  if (PROFILE_TEST_MODE) {
+    compareRampProfiles();
+    return;
+  }
+
     if (TELEMETRY_TEST_MODE) return;
 
     // NEW: restart marker + gyro setup (yeniden başlama işareti + jiroskop kurulumu)
@@ -44,6 +50,11 @@
     }
   
   void loop() {
+    
+    if (PROFILE_TEST_MODE) {
+    return;
+    }
+    
     if (TELEMETRY_TEST_MODE) {
       telemetryOnlyTest();
       return;
@@ -54,6 +65,7 @@
    //gyroTest();          // NEW: rotate robot by hand (robotu elle çevir)
    //motorTest();
    avoidObstacles();
+   updateMotors();
    //followLeftWall();
    //forwardBackwardTest();
    //turnRight90();

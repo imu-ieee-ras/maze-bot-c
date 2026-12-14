@@ -34,6 +34,15 @@
     const int TEST_SPEED = 140;  // CHANGED: 200 -> 140 (MAX_PWM altında kalsın)
     const int FRONT_STOP_CM = 20;
     const int DRIVE_SPEED = 135;
+
+    // Adaptive speed control
+    const int SLOWDOWN_CM = 60;
+    const int APPROACH_PWM = 85;
+    // Motor acceleration and deceleration settings
+    const float ACCEL_RATE = 300.0;  // PWM increase per second
+    const float DECEL_RATE = 500.0;  // PWM decrease per second
+    // Motor update interval
+    const unsigned long MOTOR_UPDATE_MS = 20;
     const int TURN_SPEED = 120;  // CHANGED: 220 -> 130 (12V'ta 220 fazla)
     const int TURN_90_MS = 400;
     const int OPEN_CM = 30;
@@ -54,5 +63,17 @@
 
     // true: stationary telemetry test; false: normal gyro-controlled driving.
     const bool TELEMETRY_TEST_MODE = false;
+    const bool PROFILE_TEST_MODE = true;
+    enum class SpeedProfile {
+    LINEAR,
+    S_CURVE
+    };
+    // Select active speed profile
+    // Linear Profile
 
+//const SpeedProfile ACTIVE_PROFILE = SpeedProfile::LINEAR;
+
+     // S-Curve Profile
+
+const SpeedProfile ACTIVE_PROFILE = SpeedProfile::S_CURVE;
 #endif
